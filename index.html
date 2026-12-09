@@ -476,7 +476,11 @@ function viewStaff(){
     '<div><button type="button" class="btn" id="emp-add">কর্মচারী যোগ করুন</button></div></section>'+
     '<section class="panel stack"><h2>মাল</h2><div class="seg">'+D.products.map(p=>'<span class="chip">'+esc(p.name)+'</span>').join('')+'</div>'+
     '<div class="row"><div class="field"><label for="prod-name">নতুন মালের নাম</label><input type="text" id="prod-name"></div>'+
-    '<div><button type="button" class="btn" id="prod-add">মাল যোগ করুন</button></div></div></section>';
+    '<div><button type="button" class="btn" id="prod-add">মাল যোগ করুন</button></div></div></section>'+
+    '<section class="panel stack"><h2>অ্যাকাউন্ট</h2>'+
+    '<div class="sub">'+esc(USER&&USER.email?USER.email:'')+'</div>'+
+    (PAID_UNTIL?'<div class="sub">মেয়াদ: '+fd(PAID_UNTIL)+' পর্যন্ত</div>':'')+
+    '<div><button type="button" class="btn" data-logout="1">লগআউট</button></div></section>';
 }
 
 /* ---------- view: login ---------- */
@@ -596,7 +600,7 @@ document.addEventListener('click',async ev=>{
     if(r.error){toast('ইমেইল বা পাসওয়ার্ড ভুল');return;}
     USER=r.data.user;await afterLogin();render();return;
   }
-  if(t.closest('#logout')){
+  if(t.closest('#logout,[data-logout]')){
     try{await SB.auth.signOut();}catch(e){}
     USER=null;ACTIVE=false;PAID_UNTIL=null;D.products=[];D.employees=[];D.entries=[];D.payments=[];
     S.entryEmp='';S.payEmp='';S.entryProd='';S.ledgerEmp='all';S.tab='entry';render();return;
