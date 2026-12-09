@@ -57,7 +57,7 @@ h3{font-size:1rem;margin:0 0 10px;font-weight:700}
 .field{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 150px}
 .field label{font-size:.82rem;color:var(--muted);font-weight:500}
 input,select,button{font:inherit;color:var(--fg)}
-input[type=number],input[type=date],input[type=text],select{
+input[type=number],input[type=date],input[type=text],input[type=email],input[type=password],select{
   background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:44px;width:100%;min-width:0
 }
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -116,6 +116,7 @@ nav.bar button[aria-current="page"]{background:var(--accent);color:var(--accent-
   <header class="top">
     <h1>হিজাব হিসাব</h1>
     <span class="sub" id="today"></span>
+    <button type="button" class="btn small" id="logout" hidden>লগআউট</button>
   </header>
   <main id="main" class="stack"></main>
 </div>
@@ -128,6 +129,7 @@ nav.bar button[aria-current="page"]{background:var(--accent);color:var(--accent-
 </nav>
 <div id="toast" role="status" aria-live="polite"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 (function(){
 'use strict';
@@ -149,22 +151,67 @@ const dFull=new Intl.DateTimeFormat('bn-BD',{weekday:'long',day:'numeric',month:
 const fd=s=>dShort.format(parse(s));
 const TODAY=ymd(new Date());
 
-/* ---------- data (saved on this device) ---------- */
-const KEY='hbjs-v1';
-const D={products:[{id:'p1',name:'সাদা হিজাব'},{id:'p2',name:'স্কার্ফ'},{id:'p3',name:'বোরকা'}],employees:[],entries:[],payments:[]};
-let uid=1;
-try{
-  const raw=localStorage.getItem(KEY);
-  if(raw){const o=JSON.parse(raw);['products','employees','entries','payments'].forEach(k=>{if(Array.isArray(o[k]))D[k]=o[k];});if(o.uid>0)uid=o.uid;}
-}catch(e){}
-const nid=()=>uid++;
-function save(){try{localStorage.setItem(KEY,JSON.stringify({products:D.products,employees:D.employees,entries:D.entries,payments:D.payments,uid:uid}));}catch(e){}}
+/* ---------- data (kept in the Supabase database) ---------- */
+const SB=window.supabase.createClient('https://tlyecqnppokewubguoqy.supabase.co','sb_publishable_Wy1o7zLH97ftz946ag0waw_eCXxkQgP');
+const D={products:[],employees:[],entries:[],payments:[]};
+const VAR={};      /* "productId|size" -> variant id */
+const VAR_REV={};  /* variant id -> {pid,size} */
+let USER=null,ACTIVE=false,BUSY=true;
+const KIND_TO_DB={'অগ্রিম':'advance','বেতন':'salary','বোনাস':'bonus','চুক্তির কিস্তি':'contract_installment'};
+const KIND_FROM_DB={advance:'অগ্রিম',salary:'বেতন',bonus:'বোনাস',contract_installment:'চুক্তির কিস্তি'};
+const DEFAULT_PRODUCTS=['সাদা হিজাব','স্কার্ফ','বোরকা'];
+
+async function q(p){
+  try{
+    const r=await p;
+    if(r.error){toast(r.error.message||'ডাটাবেসে সমস্যা হয়েছে');return null;}
+    return r.data===undefined?[]:r.data;
+  }catch(e){toast('ইন্টারনেট সংযোগ দেখুন');return null;}
+}
+async function addProduct(name){
+  const p=await q(SB.from('products').insert({name:name}).select().single());
+  if(!p)return null;
+  const vs=await q(SB.from('product_variants').insert(SIZES.map(s=>({product_id:p.id,size:s}))).select());
+  if(!vs)return null;
+  D.products.push({id:p.id,name:p.name});
+  vs.forEach(v=>{VAR[v.product_id+'|'+v.size]=v.id;VAR_REV[v.id]={pid:v.product_id,size:v.size};});
+  return p;
+}
+async function loadAll(){
+  const rs=await Promise.all([
+    SB.from('products').select('*').order('created_at'),
+    SB.from('product_variants').select('*'),
+    SB.from('employees').select('*').order('created_at'),
+    SB.from('production_entries').select('*').order('entry_date').order('created_at'),
+    SB.from('payments').select('*').order('pay_date').order('created_at')
+  ]);
+  const bad=rs.find(r=>r.error);
+  if(bad){toast(bad.error.message||'ডাটা আনা যায়নি');return false;}
+  const pr=rs[0].data,va=rs[1].data,em=rs[2].data,en=rs[3].data,pa=rs[4].data;
+  D.products=pr.map(p=>({id:p.id,name:p.name}));
+  Object.keys(VAR).forEach(k=>delete VAR[k]);Object.keys(VAR_REV).forEach(k=>delete VAR_REV[k]);
+  va.forEach(v=>{VAR[v.product_id+'|'+v.size]=v.id;VAR_REV[v.id]={pid:v.product_id,size:v.size};});
+  D.employees=em.map(e=>({id:e.id,name:e.name,type:e.kind,contractTotal:e.contract_total_paisa||0,start:e.contract_start||'',end:e.contract_end||''}));
+  D.entries=en.map(x=>{const v=VAR_REV[x.variant_id]||{pid:'',size:''};return{id:x.id,date:x.entry_date,empId:x.employee_id,pid:v.pid,size:v.size,pcs:x.pcs,rate:x.rate_paisa};});
+  D.payments=pa.map(x=>({id:x.id,date:x.pay_date,empId:x.employee_id,amount:x.amount_paisa,type:KIND_FROM_DB[x.kind]||x.kind,note:x.note||''}));
+  if(!D.products.length){for(const n of DEFAULT_PRODUCTS){await addProduct(n);}}
+  return true;
+}
+async function afterLogin(){
+  BUSY=true;render();
+  try{
+    const a=await SB.rpc('is_active');
+    ACTIVE=a.data===true;
+    if(ACTIVE)await loadAll();
+  }catch(e){toast('ইন্টারনেট সংযোগ দেখুন');}
+  BUSY=false;
+}
 
 /* ---------- state ---------- */
 const prodEmps=()=>D.employees.filter(e=>e.type==='production');
 const S={
   tab:'entry',
-  entryDate:TODAY,entryEmp:(prodEmps()[0]||{}).id||'',entryProd:'p1',entrySize:'M',entryPcs:'',entryRate:'',entryRateTouched:false,entryPeriod:'month',
+  entryDate:TODAY,entryEmp:(prodEmps()[0]||{}).id||'',entryProd:'',entrySize:'M',entryPcs:'',entryRate:'',entryRateTouched:false,entryPeriod:'month',
   payDate:TODAY,payEmp:(prodEmps()[0]||{}).id||'',payAmt:'',payType:'অগ্রিম',payNote:'',
   period:'today',from:TODAY,to:TODAY,ledgerEmp:'all',open:{}
 };
@@ -177,7 +224,7 @@ function lastRate(date,pid,size){
   let best=null;
   D.entries.forEach(e=>{
     if(e.pid===pid&&e.size===size&&e.date<=date){
-      if(!best||e.date>best.date||(e.date===best.date&&e.id>best.id))best=e;
+      if(!best||e.date>=best.date)best=e;
     }
   });
   return best?{rate:best.rate,date:best.date}:null;
@@ -285,6 +332,7 @@ function paintEntryCalc(){
   }
 }
 function viewEntry(){
+  if(D.products.length&&!D.products.some(p=>p.id===S.entryProd))S.entryProd=D.products[0].id;
   syncRate();
   const pe=prodEmps();
   const e=empById(S.entryEmp)||pe[0];
@@ -330,7 +378,7 @@ function viewPay(){
       hint='চুক্তির বাকি: '+money(e.contractTotal-paid);
     }else hint=fd(S.payDate)+' পর্যন্ত পাওনা: '+money(dueAsOf(e.id,S.payDate));
   }
-  const list=D.payments.filter(p=>p.date===S.payDate).sort((a,b)=>b.id-a.id);
+  const list=D.payments.filter(p=>p.date===S.payDate).slice().reverse();
   let tt=0;list.forEach(p=>{tt+=p.amount;});
   const rows=list.map(p=>'<tr><td>'+empName(p.empId)+'</td><td>'+esc(p.type)+'</td><td class="r">'+money(p.amount)+'</td><td>'+esc(p.note||'')+'</td><td class="r"><button type="button" class="btn small" data-del-pay="'+p.id+'">মুছুন</button></td></tr>').join('');
   const types=['অগ্রিম','বেতন','বোনাস','চুক্তির কিস্তি'];
@@ -425,14 +473,32 @@ function viewStaff(){
     '<div><button type="button" class="btn" id="prod-add">মাল যোগ করুন</button></div></div></section>';
 }
 
+/* ---------- view: login ---------- */
+function loginView(){
+  return '<section class="panel stack"><h2>লগইন</h2>'+
+    '<div class="field"><label for="lg-email">ইমেইল</label><input type="email" autocomplete="username" id="lg-email" value="'+esc(S.lgEmail||'')+'"></div>'+
+    '<div class="field"><label for="lg-pass">পাসওয়ার্ড</label><input type="password" autocomplete="current-password" id="lg-pass"></div>'+
+    '<div><button type="button" class="btn" id="login-btn">লগইন</button></div>'+
+    '<p class="sub">অ্যাকাউন্ট দরকার হলে অ্যাপের মালিকের সাথে যোগাযোগ করুন।</p></section>';
+}
+function inactiveView(){
+  return '<section class="panel stack"><h2>অ্যাকাউন্ট চালু নেই</h2>'+
+    '<span class="msg warn">এই অ্যাকাউন্টের মেয়াদ শেষ বা এখনো চালু হয়নি। চালু করতে অ্যাপের মালিকের সাথে যোগাযোগ করুন।</span>'+
+    '<p class="sub">'+esc(USER&&USER.email?USER.email:'')+'</p></section>';
+}
+
 /* ---------- render ---------- */
 const MAIN=$('#main');
 const VIEWS={entry:viewEntry,pay:viewPay,ledger:viewLedger,staff:viewStaff};
 function render(){
+  $('#logout').hidden=!USER;
+  $('nav.bar').hidden=!(USER&&ACTIVE&&!BUSY);
+  if(BUSY){MAIN.innerHTML='<p class="empty">লোড হচ্ছে…</p>';return;}
+  if(!USER){MAIN.innerHTML=loginView();return;}
+  if(!ACTIVE){MAIN.innerHTML=inactiveView();return;}
   document.querySelectorAll('nav.bar button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===S.tab?'page':'false'));
   MAIN.innerHTML=VIEWS[S.tab]();
   if(S.tab==='entry')paintEntryCalc();
-  save();
 }
 
 /* ---------- events ---------- */
@@ -460,7 +526,10 @@ document.addEventListener('change',ev=>{
   else if(id==='p-type'){S.payType=t.value;}
   else if(id==='emp-type'){$('#emp-cwrap').hidden=(t.value!=='contract');}
 });
-document.addEventListener('click',ev=>{
+document.addEventListener('keydown',ev=>{
+  if(ev.key==='Enter'&&ev.target&&ev.target.id==='lg-pass'){const b=$('#login-btn');if(b)b.click();}
+});
+document.addEventListener('click',async ev=>{
   const t=ev.target;if(!t.closest)return;
   const tab=t.closest('[data-tab]');
   if(tab){S.tab=tab.dataset.tab;render();window.scrollTo(0,0);return;}
@@ -469,15 +538,20 @@ document.addEventListener('click',ev=>{
   const ep=t.closest('[data-eperiod]');
   if(ep){S.entryPeriod=ep.dataset.eperiod;render();return;}
   const del=t.closest('[data-del-entry]');
-  if(del){armDelete(del,()=>{const i=+del.dataset.delEntry;D.entries=D.entries.filter(e=>e.id!==i);render();toast('এন্ট্রি মোছা হয়েছে');});return;}
+  if(del){armDelete(del,async()=>{const i=del.dataset.delEntry;if(await q(SB.from('production_entries').delete().eq('id',i).select())===null)return;D.entries=D.entries.filter(e=>e.id!==i);render();toast('এন্ট্রি মোছা হয়েছে');});return;}
   const dp=t.closest('[data-del-pay]');
-  if(dp){armDelete(dp,()=>{const i=+dp.dataset.delPay;D.payments=D.payments.filter(p=>p.id!==i);render();toast('মোছা হয়েছে');});return;}
+  if(dp){armDelete(dp,async()=>{const i=dp.dataset.delPay;if(await q(SB.from('payments').delete().eq('id',i).select())===null)return;D.payments=D.payments.filter(p=>p.id!==i);render();toast('মোছা হয়েছে');});return;}
   const day=t.closest('tr.day');
   if(day){const d=day.nextElementSibling;d.hidden=!d.hidden;S.open[day.dataset.date]=!d.hidden;return;}
   if(t.closest('#e-add')){
     const c=calcEntry();
     if(c.rate===null||c.pcs<=0)return;
-    D.entries.push({id:nid(),date:S.entryDate,empId:S.entryEmp,pid:S.entryProd,size:S.entrySize,pcs:c.pcs,rate:c.rate});
+    const vid=VAR[S.entryProd+'|'+S.entrySize];
+    if(!vid){toast('মাল বা সাইজ পাওয়া যায়নি');return;}
+    const btn=$('#e-add');btn.disabled=true;
+    const r=await q(SB.from('production_entries').insert({entry_date:S.entryDate,employee_id:S.entryEmp,variant_id:vid,pcs:c.pcs,rate_paisa:c.rate}).select().single());
+    if(!r){btn.disabled=false;return;}
+    D.entries.push({id:r.id,date:r.entry_date,empId:r.employee_id,pid:S.entryProd,size:S.entrySize,pcs:r.pcs,rate:r.rate_paisa});
     S.entryPcs='';render();toast('এন্ট্রি যোগ হয়েছে');
     const p=$('#e-pcs');if(p)p.focus();
     return;
@@ -485,31 +559,62 @@ document.addEventListener('click',ev=>{
   if(t.closest('#p-add')){
     const a=parseFloat(S.payAmt);
     if(isNaN(a)||a<=0){toast('টাকার অঙ্ক লিখুন');return;}
-    D.payments.push({id:nid(),date:S.payDate,empId:S.payEmp,amount:Math.round(a*100),type:S.payType,note:S.payNote.trim()});
+    const pbtn=$('#p-add');pbtn.disabled=true;
+    const r=await q(SB.from('payments').insert({pay_date:S.payDate,employee_id:S.payEmp,amount_paisa:Math.round(a*100),kind:KIND_TO_DB[S.payType],note:S.payNote.trim()||null}).select().single());
+    if(!r){pbtn.disabled=false;return;}
+    D.payments.push({id:r.id,date:r.pay_date,empId:r.employee_id,amount:r.amount_paisa,type:S.payType,note:r.note||''});
     S.payAmt='';S.payNote='';render();toast('টাকা লেখা হয়েছে');return;
+  }
+  if(t.closest('#login-btn')){
+    const email=$('#lg-email').value.trim(),pw=$('#lg-pass').value;
+    if(!email||!pw){toast('ইমেইল ও পাসওয়ার্ড লিখুন');return;}
+    S.lgEmail=email;
+    let r;
+    try{r=await SB.auth.signInWithPassword({email:email,password:pw});}catch(e){toast('ইন্টারনেট সংযোগ দেখুন');return;}
+    if(r.error){toast('ইমেইল বা পাসওয়ার্ড ভুল');return;}
+    USER=r.data.user;await afterLogin();render();return;
+  }
+  if(t.closest('#logout')){
+    try{await SB.auth.signOut();}catch(e){}
+    USER=null;ACTIVE=false;D.products=[];D.employees=[];D.entries=[];D.payments=[];
+    S.entryEmp='';S.payEmp='';S.entryProd='';S.ledgerEmp='all';S.tab='entry';render();return;
   }
   if(t.closest('#prod-add')){
     const n=$('#prod-name').value.trim();
     if(!n){toast('মালের নাম লিখুন');return;}
-    D.products.push({id:'p'+nid(),name:n});render();toast('মাল যোগ হয়েছে');return;
+    const pr=await addProduct(n);
+    if(!pr)return;
+    render();toast('মাল যোগ হয়েছে');return;
   }
   if(t.closest('#emp-add')){
     const name=$('#emp-name').value.trim();
     if(!name){toast('নাম লিখুন');return;}
     const type=$('#emp-type').value;
-    const e={id:'e'+nid(),name,type};
+    const row={name:name,kind:type};
     if(type==='contract'){
       const c=parseFloat($('#emp-contract').value);
       if(isNaN(c)||c<=0){toast('চুক্তির মোট টাকা লিখুন');return;}
-      e.contractTotal=Math.round(c*100);e.start=$('#emp-start').value||'';e.end=$('#emp-end').value||'';
+      row.contract_total_paisa=Math.round(c*100);
+      row.contract_start=$('#emp-start').value||null;
+      row.contract_end=$('#emp-end').value||null;
     }
-    D.employees.push(e);render();toast('কর্মচারী যোগ হয়েছে');
+    const r=await q(SB.from('employees').insert(row).select().single());
+    if(!r)return;
+    D.employees.push({id:r.id,name:r.name,type:r.kind,contractTotal:r.contract_total_paisa||0,start:r.contract_start||'',end:r.contract_end||''});
+    render();toast('কর্মচারী যোগ হয়েছে');
   }
 });
 
 $('#today').textContent=dFull.format(parse(TODAY));
 setPeriod('today');
 render();
+(async function boot(){
+  try{
+    const r=await SB.auth.getSession();
+    if(r.data&&r.data.session){USER=r.data.session.user;await afterLogin();}
+  }catch(e){toast('ইন্টারনেট সংযোগ দেখুন');}
+  BUSY=false;render();
+})();
 })();
 </script>
 </body>
