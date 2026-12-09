@@ -117,7 +117,6 @@ nav.bar button[aria-current="page"]{background:var(--accent);color:var(--accent-
     <h1>হিজাব হিসাব</h1>
     <span class="sub" id="today"></span>
   </header>
-  <div class="proto">প্রোটোটাইপ: নমুনা ডাটা দিয়ে চলছে। এখনো ডাটাবেসে সেভ হয় না, পেজ রিফ্রেশ করলে নমুনা ডাটায় ফিরে যাবে।</div>
   <main id="main" class="stack"></main>
 </div>
 
@@ -150,73 +149,23 @@ const dFull=new Intl.DateTimeFormat('bn-BD',{weekday:'long',day:'numeric',month:
 const fd=s=>dShort.format(parse(s));
 const TODAY=ymd(new Date());
 
-/* ---------- sample data (in memory only) ---------- */
-function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
-const rnd=mulberry32(20261209);
-const ri=(a,b)=>a+Math.floor(rnd()*(b-a+1));
-let uid=1;const nid=()=>uid++;
-
-const D={
-  products:[
-    {id:'p1',name:'সাদা হিজাব',base:[800,900,1000,1100,1200],pcs:[40,120]},
-    {id:'p2',name:'স্কার্ফ',base:[500,600,700,800,900],pcs:[50,150]},
-    {id:'p3',name:'বোরকা',base:[4500,5000,5500,6000,6500],pcs:[4,14]}
-  ],
-  employees:[
-    {id:'e1',name:'আব্দুল করিম',type:'production'},
-    {id:'e2',name:'সালমা বেগম',type:'production'},
-    {id:'e3',name:'রুবিনা আক্তার',type:'production'},
-    {id:'e4',name:'জামাল হোসেন',type:'production'},
-    {id:'e5',name:'রহিম উদ্দিন',type:'contract',contractTotal:6000000,start:'2026-07-01',end:'2027-06-30'}
-  ],
-  entries:[],payments:[]
-};
-(function seed(){
-  const skill={e1:['p1','p2'],e2:['p1','p3'],e3:['p2','p3'],e4:['p1','p2','p3']};
-  const cur={};
-  D.products.forEach(p=>SIZES.forEach((s,i)=>{cur[p.id+'|'+s]=p.base[i];}));
-  const bal={e1:0,e2:0,e3:0,e4:0};
-  for(let i=-62;i<=0;i++){
-    const date=addDays(TODAY,i),dow=parse(date).getDay();
-    for(const k in cur){
-      if(rnd()<0.22){const step=(rnd()<0.5?-1:1)*(k.indexOf('p3')===0?250:50);cur[k]=Math.max(300,cur[k]+step);}
-    }
-    if(dow===5)continue;
-    Object.keys(skill).forEach(eid=>{
-      if(rnd()>0.88)return;
-      const n=ri(1,2);
-      for(let j=0;j<n;j++){
-        const pid=skill[eid][ri(0,skill[eid].length-1)];
-        const size=SIZES[ri(0,4)];
-        const pr=D.products.find(p=>p.id===pid);
-        const pcs=ri(pr.pcs[0],pr.pcs[1]);
-        const rate=cur[pid+'|'+size];
-        D.entries.push({id:nid(),date,empId:eid,pid,size,pcs,rate});
-        bal[eid]+=pcs*rate;
-      }
-    });
-    Object.keys(bal).forEach(eid=>{
-      if(dow===4){
-        const pay=Math.floor(bal[eid]*0.7/10000)*10000;
-        if(pay>0){D.payments.push({id:nid(),date,empId:eid,amount:pay,type:'বেতন',note:''});bal[eid]-=pay;}
-      }else if(rnd()<0.12&&bal[eid]>60000){
-        const adv=ri(1,3)*10000;
-        D.payments.push({id:nid(),date,empId:eid,amount:adv,type:'অগ্রিম',note:''});bal[eid]-=adv;
-      }
-    });
-  }
-  for(let m=7;m<=12;m++){
-    const date='2026-'+p2(m)+'-05';
-    if(date<=TODAY)D.payments.push({id:nid(),date,empId:'e5',amount:500000,type:'চুক্তির কিস্তি',note:''});
-  }
-})();
+/* ---------- data (saved on this device) ---------- */
+const KEY='hbjs-v1';
+const D={products:[{id:'p1',name:'সাদা হিজাব'},{id:'p2',name:'স্কার্ফ'},{id:'p3',name:'বোরকা'}],employees:[],entries:[],payments:[]};
+let uid=1;
+try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){const o=JSON.parse(raw);['products','employees','entries','payments'].forEach(k=>{if(Array.isArray(o[k]))D[k]=o[k];});if(o.uid>0)uid=o.uid;}
+}catch(e){}
+const nid=()=>uid++;
+function save(){try{localStorage.setItem(KEY,JSON.stringify({products:D.products,employees:D.employees,entries:D.entries,payments:D.payments,uid:uid}));}catch(e){}}
 
 /* ---------- state ---------- */
 const prodEmps=()=>D.employees.filter(e=>e.type==='production');
 const S={
   tab:'entry',
-  entryDate:TODAY,entryEmp:prodEmps()[0].id,entryProd:'p1',entrySize:'M',entryPcs:'',entryRate:'',entryRateTouched:false,entryPeriod:'month',
-  payDate:TODAY,payEmp:prodEmps()[0].id,payAmt:'',payType:'অগ্রিম',payNote:'',
+  entryDate:TODAY,entryEmp:(prodEmps()[0]||{}).id||'',entryProd:'p1',entrySize:'M',entryPcs:'',entryRate:'',entryRateTouched:false,entryPeriod:'month',
+  payDate:TODAY,payEmp:(prodEmps()[0]||{}).id||'',payAmt:'',payType:'অগ্রিম',payNote:'',
   period:'today',from:TODAY,to:TODAY,ledgerEmp:'all',open:{}
 };
 const empById=id=>D.employees.find(e=>e.id===id);
@@ -339,6 +288,8 @@ function viewEntry(){
   syncRate();
   const pe=prodEmps();
   const e=empById(S.entryEmp)||pe[0];
+  if(!e)return '<section class="panel stack"><h2>নতুন এন্ট্রি</h2><p class="empty">আগে একজন প্রডাকশন কর্মচারী যোগ করুন।</p><div><button type="button" class="btn" data-tab="staff">কর্মচারী যোগ করুন</button></div></section>';
+  S.entryEmp=e.id;
   const lr=lastRate(S.entryDate,S.entryProd,S.entrySize);
   const hint=lr?'শেষ রেট '+money(lr.rate)+' ('+fd(lr.date)+')':'এই মাল ও সাইজের আগের রেট নেই';
   const r=rangeFor(S.entryPeriod);
@@ -369,6 +320,8 @@ function viewEntry(){
 
 /* ---------- view: payments ---------- */
 function viewPay(){
+  if(!D.employees.length)return '<section class="panel stack"><h2>টাকা দেওয়া</h2><p class="empty">আগে একজন কর্মচারী যোগ করুন।</p><div><button type="button" class="btn" data-tab="staff">কর্মচারী যোগ করুন</button></div></section>';
+  if(!empById(S.payEmp))S.payEmp=D.employees[0].id;
   const e=empById(S.payEmp);
   let hint='';
   if(e){
@@ -455,7 +408,7 @@ function viewStaff(){
     return '<div class="panel"><h3>'+esc(e.name)+' <span class="chip">প্রডাকশন</span></h3>'+
       '<div class="big">'+dueHtml(dueAsOf(e.id,TODAY))+'</div><div class="sub">আজ পর্যন্ত মোট পাওনা</div></div>';
   }).join('');
-  return '<section class="stack"><h2>কর্মচারী</h2><div class="cards">'+cards+'</div></section>'+
+  return '<section class="stack"><h2>কর্মচারী</h2>'+(cards?'<div class="cards">'+cards+'</div>':'<p class="empty">এখনো কোনো কর্মচারী নেই। নিচের ফর্মে যোগ করুন।</p>')+'</section>'+
     '<section class="panel stack"><h2>নতুন কর্মচারী</h2>'+
     '<div class="row">'+
       '<div class="field"><label for="emp-name">নাম</label><input type="text" id="emp-name"></div>'+
@@ -466,7 +419,10 @@ function viewStaff(){
       '<div class="field"><label for="emp-start">শুরু</label><input type="date" id="emp-start" value="'+TODAY+'"></div>'+
       '<div class="field"><label for="emp-end">শেষ</label><input type="date" id="emp-end"></div>'+
     '</div>'+
-    '<div><button type="button" class="btn" id="emp-add">কর্মচারী যোগ করুন</button></div></section>';
+    '<div><button type="button" class="btn" id="emp-add">কর্মচারী যোগ করুন</button></div></section>'+
+    '<section class="panel stack"><h2>মাল</h2><div class="seg">'+D.products.map(p=>'<span class="chip">'+esc(p.name)+'</span>').join('')+'</div>'+
+    '<div class="row"><div class="field"><label for="prod-name">নতুন মালের নাম</label><input type="text" id="prod-name"></div>'+
+    '<div><button type="button" class="btn" id="prod-add">মাল যোগ করুন</button></div></div></section>';
 }
 
 /* ---------- render ---------- */
@@ -476,6 +432,7 @@ function render(){
   document.querySelectorAll('nav.bar button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===S.tab?'page':'false'));
   MAIN.innerHTML=VIEWS[S.tab]();
   if(S.tab==='entry')paintEntryCalc();
+  save();
 }
 
 /* ---------- events ---------- */
@@ -530,6 +487,11 @@ document.addEventListener('click',ev=>{
     if(isNaN(a)||a<=0){toast('টাকার অঙ্ক লিখুন');return;}
     D.payments.push({id:nid(),date:S.payDate,empId:S.payEmp,amount:Math.round(a*100),type:S.payType,note:S.payNote.trim()});
     S.payAmt='';S.payNote='';render();toast('টাকা লেখা হয়েছে');return;
+  }
+  if(t.closest('#prod-add')){
+    const n=$('#prod-name').value.trim();
+    if(!n){toast('মালের নাম লিখুন');return;}
+    D.products.push({id:'p'+nid(),name:n});render();toast('মাল যোগ হয়েছে');return;
   }
   if(t.closest('#emp-add')){
     const name=$('#emp-name').value.trim();
