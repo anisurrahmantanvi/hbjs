@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>:root{color-scheme:light}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
 <title>হিজাব হিসাব</title>
+<link rel="icon" href="branding/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap">
 <style>
 /* Layout: ledger-book feel. One quiet plum accent, wide readable tables, fixed bottom tab bar for phone use. */
@@ -47,6 +48,8 @@ body{
 .app{max-width:980px;margin:0 auto}
 header.top{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 16px;margin-bottom:12px}
 h1{font-size:1.5rem;margin:0;font-weight:700}
+.brand{display:flex;align-items:center;gap:10px}
+.brand img{border-radius:8px;flex:none}
 h2{font-size:1.15rem;margin:0 0 8px;font-weight:700}
 h3{font-size:1rem;margin:0 0 10px;font-weight:700}
 .sub{color:var(--muted);font-size:.9rem}
@@ -114,7 +117,7 @@ nav.bar button[aria-current="page"]{background:var(--accent);color:var(--accent-
 
 <div class="app">
   <header class="top">
-    <h1>হিজাব হিসাব</h1>
+    <h1 class="brand"><img src="branding/logo.svg" alt="" width="36" height="36"><span>হিজাব হিসাব</span></h1>
     <span class="sub" id="today"></span>
     <button type="button" class="btn small" id="logout" hidden>লগআউট</button>
   </header>
@@ -137,7 +140,7 @@ nav.bar button[aria-current="page"]{background:var(--accent);color:var(--accent-
 /* ---------- helpers ---------- */
 const $=(s,r)=>(r||document).querySelector(s);
 const SIZES=['S','M','L','XL','XXL'];
-const nf=new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2});
+const nf=new Intl.NumberFormat('en-US',{maximumFractionDigits:2});
 const num=n=>nf.format(n);
 const money=p=>(p<0?'−':'')+'৳'+nf.format(Math.abs(p)/100);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -145,9 +148,9 @@ const p2=n=>String(n).padStart(2,'0');
 const ymd=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
 const parse=s=>{const a=s.split('-').map(Number);return new Date(a[0],a[1]-1,a[2]);};
 const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return ymd(d);};
-const dShort=new Intl.DateTimeFormat('bn-BD',{day:'numeric',month:'short',year:'numeric'});
-const dDay=new Intl.DateTimeFormat('bn-BD',{weekday:'short',day:'numeric',month:'short'});
-const dFull=new Intl.DateTimeFormat('bn-BD',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+const dShort=new Intl.DateTimeFormat('bn-BD-u-nu-latn',{day:'numeric',month:'short',year:'numeric'});
+const dDay=new Intl.DateTimeFormat('bn-BD-u-nu-latn',{weekday:'short',day:'numeric',month:'short'});
+const dFull=new Intl.DateTimeFormat('bn-BD-u-nu-latn',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
 const fd=s=>dShort.format(parse(s));
 const TODAY=ymd(new Date());
 
