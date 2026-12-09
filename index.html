@@ -85,12 +85,7 @@ tfoot td{font-weight:700;border-bottom:0;border-top:2px solid var(--line)}
 tr.day{cursor:pointer}
 tr.day:hover td{background:var(--surface2)}
 tr.detail td{background:var(--bg);padding:6px 10px 12px 24px}
-.sizes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
-@media (max-width:520px){.sizes{grid-template-columns:repeat(3,minmax(0,1fr))}}
-.rc{display:flex;flex-direction:column;gap:2px;min-width:0}
-.rc label{font-weight:600;font-size:.85rem}
-.rc.changed input{border-color:var(--warn);background:var(--warn-bg)}
-small.was{color:var(--muted);font-size:.75rem}
+small.was{color:var(--muted);font-size:.78rem}
 .seg{display:flex;flex-wrap:wrap;gap:6px}
 .seg button{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:6px 14px;min-height:36px;cursor:pointer;font-weight:500}
 .seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
@@ -104,7 +99,7 @@ nav.bar{
   display:flex;gap:4px;
   padding:6px max(8px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px));
 }
-nav.bar button{flex:1;min-width:0;border:0;background:transparent;border-radius:8px;min-height:46px;padding:4px 2px;font-weight:600;font-size:.88rem;color:var(--muted);cursor:pointer}
+nav.bar button{flex:1;min-width:0;border:0;background:transparent;border-radius:8px;min-height:46px;padding:4px 2px;font-weight:600;font-size:.9rem;color:var(--muted);cursor:pointer}
 nav.bar button[aria-current="page"]{background:var(--accent);color:var(--accent-fg)}
 #toast{
   position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:30;
@@ -127,7 +122,6 @@ nav.bar button[aria-current="page"]{background:var(--accent);color:var(--accent-
 </div>
 
 <nav class="bar" aria-label="মেনু">
-  <button type="button" data-tab="rates">রেট</button>
   <button type="button" data-tab="entry">এন্ট্রি</button>
   <button type="button" data-tab="pay">টাকা</button>
   <button type="button" data-tab="ledger">হিসাব</button>
@@ -175,7 +169,7 @@ const D={
     {id:'e4',name:'জামাল হোসেন',type:'production'},
     {id:'e5',name:'রহিম উদ্দিন',type:'contract',contractTotal:6000000,start:'2026-07-01',end:'2027-06-30'}
   ],
-  rates:{},entries:[],payments:[]
+  entries:[],payments:[]
 };
 (function seed(){
   const skill={e1:['p1','p2'],e2:['p1','p3'],e3:['p2','p3'],e4:['p1','p2','p3']};
@@ -188,7 +182,6 @@ const D={
       if(rnd()<0.22){const step=(rnd()<0.5?-1:1)*(k.indexOf('p3')===0?250:50);cur[k]=Math.max(300,cur[k]+step);}
     }
     if(dow===5)continue;
-    D.rates[date]=Object.assign({},cur);
     Object.keys(skill).forEach(eid=>{
       if(rnd()>0.88)return;
       const n=ri(1,2);
@@ -221,9 +214,8 @@ const D={
 /* ---------- state ---------- */
 const prodEmps=()=>D.employees.filter(e=>e.type==='production');
 const S={
-  tab:'ledger',
-  rateDate:TODAY,
-  entryDate:TODAY,entryEmp:prodEmps()[0].id,entryProd:'p1',entrySize:'M',entryPcs:'',entryRate:'',
+  tab:'entry',
+  entryDate:TODAY,entryEmp:prodEmps()[0].id,entryProd:'p1',entrySize:'M',entryPcs:'',entryRate:'',entryRateTouched:false,entryPeriod:'month',
   payDate:TODAY,payEmp:prodEmps()[0].id,payAmt:'',payType:'অগ্রিম',payNote:'',
   period:'today',from:TODAY,to:TODAY,ledgerEmp:'all',open:{}
 };
@@ -232,12 +224,14 @@ const empName=id=>{const e=empById(id);return e?esc(e.name):'—';};
 const prodName=id=>{const p=D.products.find(x=>x.id===id);return p?esc(p.name):'—';};
 
 /* ---------- calculations ---------- */
-function rateFor(date,pid,size){const r=D.rates[date];const v=r?r[pid+'|'+size]:undefined;return v===undefined?null:v;}
-function prevDateWithRates(date){const ks=Object.keys(D.rates).filter(k=>k<date).sort();return ks.length?ks[ks.length-1]:null;}
-function lastKnownRate(date,pid,size){
-  const ks=Object.keys(D.rates).filter(k=>k<date).sort().reverse();
-  for(const k of ks){const v=D.rates[k][pid+'|'+size];if(v!==undefined)return{rate:v,date:k};}
-  return null;
+function lastRate(date,pid,size){
+  let best=null;
+  D.entries.forEach(e=>{
+    if(e.pid===pid&&e.size===size&&e.date<=date){
+      if(!best||e.date>best.date||(e.date===best.date&&e.id>best.id))best=e;
+    }
+  });
+  return best?{rate:best.rate,date:best.date}:null;
 }
 function empStats(empId,f,t){
   let pcs=0,wages=0,taken=0,priorW=0,priorP=0;
@@ -262,6 +256,20 @@ function dueAsOf(empId,date){
 }
 function dueHtml(v){return v<0?'<span class="neg">'+money(v)+' (বেশি নেওয়া)</span>':money(v);}
 
+function weekRange(){const d=parse(TODAY);const diff=(d.getDay()+1)%7;const s=addDays(TODAY,-diff);return[s,addDays(s,6)];}
+function monthRange(){const d=parse(TODAY);return[ymd(new Date(d.getFullYear(),d.getMonth(),1)),ymd(new Date(d.getFullYear(),d.getMonth()+1,0))];}
+function yearRange(){const y=parse(TODAY).getFullYear();return[y+'-01-01',y+'-12-31'];}
+function rangeFor(k){
+  if(k==='today')return[TODAY,TODAY];
+  if(k==='week')return weekRange();
+  if(k==='year')return yearRange();
+  return monthRange();
+}
+function setPeriod(k){
+  S.period=k;
+  if(k!=='custom'){const r=rangeFor(k);S.from=r[0];S.to=r[1];}
+}
+
 /* ---------- ui helpers ---------- */
 let toastTimer;
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2400);}
@@ -271,80 +279,92 @@ function armDelete(btn,fn){
   btn.dataset.armed='1';btn.textContent='নিশ্চিত?';btn.classList.add('armed');
   setTimeout(()=>{if(btn.isConnected){delete btn.dataset.armed;btn.textContent='মুছুন';btn.classList.remove('armed');}},3000);
 }
+function segHtml(attr,items,current){
+  return '<div class="seg" role="group">'+items.map(p=>'<button type="button" '+attr+'="'+p[0]+'" aria-pressed="'+(current===p[0])+'">'+p[1]+'</button>').join('')+'</div>';
+}
 
-/* ---------- view: rates ---------- */
-function viewRates(){
-  const date=S.rateDate,saved=D.rates[date]||null;
-  const pd=prevDateWithRates(date),prev=pd?D.rates[pd]:{};
-  const base=saved||prev;
-  const total=D.products.length*SIZES.length;
-  let status;
-  if(saved)status='<span class="msg good">এই দিনের রেট সেভ করা আছে ('+num(Object.keys(saved).length)+'/'+num(total)+' টি)। এখানে বদলালে আগের এন্ট্রির টাকা বদলাবে না।</span>';
-  else if(pd)status='<span class="msg warn">এই দিনের রেট এখনো সেভ হয়নি। '+fd(pd)+' তারিখের রেট বসানো আছে। যেটা বদলেছে শুধু সেটা ঠিক করে সেভ করুন।</span>';
-  else status='<span class="msg bad">আগের কোনো রেট নেই। সব রেট লিখে সেভ করুন।</span>';
-  const blocks=D.products.map(p=>{
-    const cells=SIZES.map(s=>{
-      const k=p.id+'|'+s,v=base[k],pv=prev[k];
-      const changed=(v!==undefined&&pv!==undefined&&v!==pv);
-      return '<div class="rc'+(changed?' changed':'')+'"><label for="r-'+p.id+'-'+s+'">'+s+'</label>'+
-        '<input type="number" inputmode="decimal" min="0" step="0.25" id="r-'+p.id+'-'+s+'" data-key="'+k+'" data-prev="'+(pv===undefined?'':pv/100)+'" value="'+(v===undefined?'':v/100)+'">'+
-        '<small class="was">'+(pv!==undefined?'আগে '+money(pv):'&nbsp;')+'</small></div>';
-    }).join('');
-    return '<section class="panel"><h3>'+esc(p.name)+' (প্রতি পিস, টাকা)</h3><div class="sizes">'+cells+'</div></section>';
+/* ---------- one employee's ledger (used on the entry tab and the report tab) ---------- */
+function empLedgerHtml(e,f,t){
+  const st=empStats(e.id,f,t);
+  const stats='<div class="stats">'+
+    '<div class="stat"><div class="k">মোট পিস</div><div class="v">'+num(st.pcs)+'</div></div>'+
+    '<div class="stat"><div class="k">মোট মজুরি</div><div class="v">'+money(st.wages)+'</div></div>'+
+    '<div class="stat"><div class="k">এই সময়ে নিল</div><div class="v">'+money(st.taken)+'</div></div>'+
+    '<div class="stat"><div class="k">মোট পাওনা</div><div class="v">'+dueHtml(st.due)+'</div><div class="n">আগের জমা '+money(st.prior)+' সহ</div></div></div>';
+  const days={};
+  const day=d=>(days[d]=days[d]||{ent:[],pays:[],taken:0});
+  D.entries.forEach(x=>{if(x.empId===e.id&&x.date>=f&&x.date<=t)day(x.date).ent.push(x);});
+  D.payments.forEach(x=>{if(x.empId===e.id&&x.date>=f&&x.date<=t){const q=day(x.date);q.pays.push(x);q.taken+=x.amount;}});
+  const dates=Object.keys(days).sort();
+  let bal=st.prior;
+  const body=dates.map(d=>{
+    const dd=days[d];let pcs=0,w=0;dd.ent.forEach(x=>{pcs+=x.pcs;w+=x.pcs*x.rate;});
+    bal+=w-dd.taken;
+    const open=S.open[d]||f===t;
+    let sub=dd.ent.length?'<table><thead><tr><th>মাল</th><th>সাইজ</th><th class="r">পিস</th><th class="r">রেট</th><th class="r">টাকা</th><th></th></tr></thead><tbody>'+dd.ent.map(x=>'<tr><td>'+prodName(x.pid)+'</td><td>'+x.size+'</td><td class="r">'+num(x.pcs)+'</td><td class="r">'+money(x.rate)+'</td><td class="r">'+money(x.pcs*x.rate)+'</td><td class="r"><button type="button" class="btn small" data-del-entry="'+x.id+'">মুছুন</button></td></tr>').join('')+'</tbody></table>':'<span class="sub">এই দিনে প্রডাকশন এন্ট্রি নেই।</span>';
+    if(dd.pays.length)sub+='<div class="sub" style="margin-top:6px">নিয়েছে: '+dd.pays.map(p=>esc(p.type)+' '+money(p.amount)+(p.note?' ('+esc(p.note)+')':'')).join(', ')+'</div>';
+    return '<tr class="day" data-date="'+d+'"><td>'+dDay.format(parse(d))+'</td><td class="r">'+num(pcs)+'</td><td class="r">'+money(w)+'</td><td class="r">'+money(dd.taken)+'</td><td class="r">'+dueHtml(bal)+'</td></tr>'+
+      '<tr class="detail"'+(open?'':' hidden')+'><td colspan="5">'+sub+'</td></tr>';
   }).join('');
-  return '<section class="panel stack"><h2>দৈনিক রেট</h2>'+
-    '<div class="row"><div class="field" style="max-width:240px"><label for="r-date">তারিখ</label><input type="date" id="r-date" value="'+date+'"></div></div>'+
-    status+'</section>'+blocks+
-    '<div><button type="button" class="btn" id="r-save">রেট সেভ করুন</button></div>';
+  const dayTable='<section class="panel"><h2>দিন অনুযায়ী</h2>'+
+    (dates.length?'<p class="sub" style="margin:0 0 8px">লাইনে চাপ দিলে সেই দিনের মাল, সাইজ ও রেট দেখা যাবে।</p><div class="tw"><table><thead><tr><th>তারিখ</th><th class="r">পিস</th><th class="r">মজুরি</th><th class="r">নিল</th><th class="r">চলতি পাওনা</th></tr></thead><tbody>'+body+'</tbody></table></div>':'<p class="empty">এই সময়ে কোনো এন্ট্রি বা টাকা নেওয়া নেই।</p>')+
+    '</section>';
+  return stats+dayTable;
 }
 
 /* ---------- view: entry ---------- */
+function syncRate(){
+  if(S.entryRateTouched)return;
+  const lr=lastRate(S.entryDate,S.entryProd,S.entrySize);
+  S.entryRate=lr?String(lr.rate/100):'';
+}
 function calcEntry(){
-  const saved=rateFor(S.entryDate,S.entryProd,S.entrySize);
-  const ov=parseFloat(S.entryRate),hasOv=!isNaN(ov)&&ov>0;
-  const rate=hasOv?Math.round(ov*100):saved;
+  const r=parseFloat(S.entryRate);
+  const rate=(!isNaN(r)&&r>0)?Math.round(r*100):null;
   const pcs=parseInt(S.entryPcs,10)||0;
-  return{saved,rate,pcs,hasOv,total:rate!==null?pcs*rate:null};
+  return{rate,pcs,total:rate!==null?pcs*rate:null};
 }
 function paintEntryCalc(){
   const info=$('#e-info');if(!info)return;
   const c=calcEntry();
-  let msg,cls;
-  if(c.hasOv){msg='হাতে দেওয়া রেট '+money(c.rate)+' ধরা হবে।';cls='msg warn';}
-  else if(c.saved!==null){msg='এই দিনের রেট '+money(c.saved)+' (প্রতি পিস)।';cls='msg good';}
-  else{
-    const lk=lastKnownRate(S.entryDate,S.entryProd,S.entrySize);
-    msg='এই দিনের রেট সেভ হয়নি।'+(lk?' আগের রেট '+money(lk.rate)+' ('+fd(lk.date)+')।':'')+' রেট পেজে সেভ করুন, অথবা নিচে রেট হাতে লিখুন।';
-    cls='msg bad';
+  if(c.rate===null||c.pcs<=0){
+    info.className='msg warn';info.textContent='রেট ও পিস লিখলে টাকা হিসাব হবে।';
+    $('#e-total').textContent='—';$('#e-add').disabled=true;
+  }else{
+    info.className='msg good';info.textContent=num(c.pcs)+' পিস × '+money(c.rate)+' = '+money(c.total);
+    $('#e-total').textContent=money(c.total);$('#e-add').disabled=false;
   }
-  info.className=cls;info.textContent=msg;
-  $('#e-total').textContent=(c.total!==null&&c.pcs>0)?money(c.total):'—';
-  $('#e-add').disabled=!(c.rate!==null&&c.pcs>0);
 }
 function viewEntry(){
+  syncRate();
   const pe=prodEmps();
-  const list=D.entries.filter(e=>e.date===S.entryDate).sort((a,b)=>b.id-a.id);
-  let tp=0,tw=0;list.forEach(e=>{tp+=e.pcs;tw+=e.pcs*e.rate;});
-  const rows=list.map(e=>'<tr><td>'+empName(e.empId)+'</td><td>'+prodName(e.pid)+'</td><td>'+e.size+'</td><td class="r">'+num(e.pcs)+'</td><td class="r">'+money(e.rate)+'</td><td class="r">'+money(e.pcs*e.rate)+'</td><td class="r"><button type="button" class="btn small" data-del-entry="'+e.id+'">মুছুন</button></td></tr>').join('');
-  return '<section class="panel stack"><h2>প্রডাকশন এন্ট্রি</h2>'+
+  const e=empById(S.entryEmp)||pe[0];
+  const lr=lastRate(S.entryDate,S.entryProd,S.entrySize);
+  const hint=lr?'শেষ রেট '+money(lr.rate)+' ('+fd(lr.date)+')':'এই মাল ও সাইজের আগের রেট নেই';
+  const r=rangeFor(S.entryPeriod);
+  const periods=[['today','আজ'],['week','এই সপ্তাহ'],['month','এই মাস'],['year','এই বছর']];
+  return '<section class="panel stack"><h2>নতুন এন্ট্রি</h2>'+
     '<div class="row">'+
       '<div class="field"><label for="e-date">তারিখ</label><input type="date" id="e-date" value="'+S.entryDate+'"></div>'+
-      '<div class="field"><label for="e-emp">কর্মচারী</label><select id="e-emp">'+empOptions(pe,S.entryEmp)+'</select></div>'+
+      '<div class="field"><label for="e-emp">কর্মচারী</label><select id="e-emp">'+empOptions(pe,e.id)+'</select></div>'+
     '</div>'+
     '<div class="row">'+
       '<div class="field"><label for="e-prod">মাল</label><select id="e-prod">'+D.products.map(p=>'<option value="'+p.id+'"'+(p.id===S.entryProd?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></div>'+
       '<div class="field"><label for="e-size">সাইজ</label><select id="e-size">'+SIZES.map(s=>'<option'+(s===S.entrySize?' selected':'')+'>'+s+'</option>').join('')+'</select></div>'+
+    '</div>'+
+    '<div class="row">'+
+      '<div class="field"><label for="e-rate">রেট (প্রতি পিস, টাকা)</label><input type="number" inputmode="decimal" min="0" step="0.25" id="e-rate" value="'+esc(S.entryRate)+'"><small class="was">'+hint+'</small></div>'+
       '<div class="field"><label for="e-pcs">পিস</label><input type="number" inputmode="numeric" min="1" step="1" id="e-pcs" value="'+esc(S.entryPcs)+'"></div>'+
     '</div>'+
-    '<span id="e-info" class="msg good"></span>'+
+    '<span id="e-info" class="msg warn"></span>'+
     '<div class="row">'+
-      '<div class="field"><label for="e-rate">রেট হাতে বদলাতে চাইলে (ঐচ্ছিক)</label><input type="number" inputmode="decimal" min="0" step="0.25" id="e-rate" value="'+esc(S.entryRate)+'"></div>'+
       '<div class="field"><span class="sub">এই এন্ট্রির টাকা</span><span class="big" id="e-total">—</span></div>'+
       '<div><button type="button" class="btn" id="e-add" disabled>এন্ট্রি যোগ করুন</button></div>'+
     '</div></section>'+
-    '<section class="panel"><h2>'+fd(S.entryDate)+' তারিখের এন্ট্রি</h2>'+
-    (list.length?'<div class="tw"><table><thead><tr><th>কর্মচারী</th><th>মাল</th><th>সাইজ</th><th class="r">পিস</th><th class="r">রেট</th><th class="r">টাকা</th><th></th></tr></thead><tbody>'+rows+'</tbody><tfoot><tr><td colspan="3">দিনের মোট</td><td class="r">'+num(tp)+'</td><td></td><td class="r">'+money(tw)+'</td><td></td></tr></tfoot></table></div>':'<p class="empty">এই দিনে এখনো কোনো এন্ট্রি নেই।</p>')+
-    '</section>';
+    '<section class="panel stack"><h2>'+esc(e.name)+'-এর হিসাব</h2>'+
+      segHtml('data-eperiod',periods,S.entryPeriod)+
+      '<span class="sub">'+fd(r[0])+(r[0]!==r[1]?' থেকে '+fd(r[1]):'')+'</span></section>'+
+    empLedgerHtml(e,r[0],r[1]);
 }
 
 /* ---------- view: payments ---------- */
@@ -378,17 +398,7 @@ function viewPay(){
     '</section>';
 }
 
-/* ---------- view: ledger ---------- */
-function weekRange(){const d=parse(TODAY);const diff=(d.getDay()+1)%7;const s=addDays(TODAY,-diff);return[s,addDays(s,6)];}
-function monthRange(){const d=parse(TODAY);return[ymd(new Date(d.getFullYear(),d.getMonth(),1)),ymd(new Date(d.getFullYear(),d.getMonth()+1,0))];}
-function yearRange(){const y=parse(TODAY).getFullYear();return[y+'-01-01',y+'-12-31'];}
-function setPeriod(k){
-  S.period=k;
-  if(k==='today'){S.from=TODAY;S.to=TODAY;}
-  else if(k==='week'){const r=weekRange();S.from=r[0];S.to=r[1];}
-  else if(k==='month'){const r=monthRange();S.from=r[0];S.to=r[1];}
-  else if(k==='year'){const r=yearRange();S.from=r[0];S.to=r[1];}
-}
+/* ---------- view: report ---------- */
 function pivot(empId,f,t){
   const m={};D.products.forEach(p=>{m[p.id]={};SIZES.forEach(s=>{m[p.id][s]=0;});m[p.id].w=0;});
   D.entries.forEach(e=>{
@@ -409,7 +419,7 @@ function viewLedger(){
   const periods=[['today','আজ'],['week','এই সপ্তাহ'],['month','এই মাস'],['year','এই বছর'],['custom','নির্দিষ্ট']];
   const pe=prodEmps();
   const head='<section class="panel stack"><h2>হিসাব</h2>'+
-    '<div class="seg" role="group" aria-label="সময়">'+periods.map(p=>'<button type="button" data-period="'+p[0]+'" aria-pressed="'+(S.period===p[0])+'">'+p[1]+'</button>').join('')+'</div>'+
+    segHtml('data-period',periods,S.period)+
     '<div class="row">'+
       '<div class="field"><label for="l-from">শুরুর তারিখ</label><input type="date" id="l-from" value="'+f+'"></div>'+
       '<div class="field"><label for="l-to">শেষের তারিখ</label><input type="date" id="l-to" value="'+t+'"></div>'+
@@ -426,29 +436,8 @@ function viewLedger(){
       '<section class="panel"><h2>কর্মচারী অনুযায়ী ('+fd(f)+(f!==t?' থেকে '+fd(t):'')+')</h2><div class="tw"><table><thead><tr><th>নাম</th><th class="r">পিস</th><th class="r">মজুরি</th><th class="r">নিল</th><th class="r">আগের জমা</th><th class="r">মোট পাওনা</th></tr></thead><tbody>'+rows+'</tbody><tfoot><tr><td>মোট</td><td class="r">'+num(tp)+'</td><td class="r">'+money(tw)+'</td><td class="r">'+money(tt)+'</td><td class="r">'+money(tpr)+'</td><td class="r">'+money(td)+'</td></tr></tfoot></table></div></section>'+
       pivot(null,f,t);
   }
-  const e=empById(S.ledgerEmp),st=empStats(e.id,f,t);
-  const stats='<div class="stats">'+
-    '<div class="stat"><div class="k">মোট পিস</div><div class="v">'+num(st.pcs)+'</div></div>'+
-    '<div class="stat"><div class="k">মোট মজুরি</div><div class="v">'+money(st.wages)+'</div></div>'+
-    '<div class="stat"><div class="k">এই সময়ে নিল</div><div class="v">'+money(st.taken)+'</div></div>'+
-    '<div class="stat"><div class="k">মোট পাওনা</div><div class="v">'+dueHtml(st.due)+'</div><div class="n">আগের জমা '+money(st.prior)+' সহ</div></div></div>';
-  const days={};
-  D.entries.forEach(x=>{if(x.empId===e.id&&x.date>=f&&x.date<=t){(days[x.date]=days[x.date]||{ent:[],taken:0}).ent.push(x);}});
-  D.payments.forEach(x=>{if(x.empId===e.id&&x.date>=f&&x.date<=t){(days[x.date]=days[x.date]||{ent:[],taken:0}).taken+=x.amount;}});
-  const dates=Object.keys(days).sort();
-  let bal=st.prior;
-  const body=dates.map(d=>{
-    const dd=days[d];let pcs=0,w=0;dd.ent.forEach(x=>{pcs+=x.pcs;w+=x.pcs*x.rate;});
-    bal+=w-dd.taken;
-    const open=S.open[d]||f===t;
-    const sub=dd.ent.length?'<table><thead><tr><th>মাল</th><th>সাইজ</th><th class="r">পিস</th><th class="r">রেট</th><th class="r">টাকা</th></tr></thead><tbody>'+dd.ent.map(x=>'<tr><td>'+prodName(x.pid)+'</td><td>'+x.size+'</td><td class="r">'+num(x.pcs)+'</td><td class="r">'+money(x.rate)+'</td><td class="r">'+money(x.pcs*x.rate)+'</td></tr>').join('')+'</tbody></table>':'<span class="sub">এই দিনে প্রডাকশন এন্ট্রি নেই।</span>';
-    return '<tr class="day" data-date="'+d+'"><td>'+dDay.format(parse(d))+'</td><td class="r">'+num(pcs)+'</td><td class="r">'+money(w)+'</td><td class="r">'+money(dd.taken)+'</td><td class="r">'+dueHtml(bal)+'</td></tr>'+
-      '<tr class="detail"'+(open?'':' hidden')+'><td colspan="5">'+sub+'</td></tr>';
-  }).join('');
-  const dayTable='<section class="panel"><h2>'+esc(e.name)+'-এর খাতা</h2>'+
-    (dates.length?'<p class="sub" style="margin:0 0 8px">লাইনে চাপ দিলে সেই দিনের মাল, সাইজ ও রেট দেখা যাবে।</p><div class="tw"><table><thead><tr><th>তারিখ</th><th class="r">পিস</th><th class="r">মজুরি</th><th class="r">নিল</th><th class="r">চলতি পাওনা</th></tr></thead><tbody>'+body+'</tbody></table></div>':'<p class="empty">এই সময়ে কোনো এন্ট্রি বা টাকা নেওয়া নেই।</p>')+
-    '</section>';
-  return head+stats+dayTable+pivot(e.id,f,t);
+  const e=empById(S.ledgerEmp);
+  return head+empLedgerHtml(e,f,t)+pivot(e.id,f,t);
 }
 
 /* ---------- view: staff ---------- */
@@ -482,7 +471,7 @@ function viewStaff(){
 
 /* ---------- render ---------- */
 const MAIN=$('#main');
-const VIEWS={rates:viewRates,entry:viewEntry,pay:viewPay,ledger:viewLedger,staff:viewStaff};
+const VIEWS={entry:viewEntry,pay:viewPay,ledger:viewLedger,staff:viewStaff};
 function render(){
   document.querySelectorAll('nav.bar button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===S.tab?'page':'false'));
   MAIN.innerHTML=VIEWS[S.tab]();
@@ -491,13 +480,11 @@ function render(){
 
 /* ---------- events ---------- */
 document.addEventListener('input',ev=>{
-  const t=ev.target,id=t.id;
-  const rc=t.closest?t.closest('.rc'):null;
-  if(rc){const pv=t.dataset.prev;rc.classList.toggle('changed',t.value!==''&&pv!==''&&parseFloat(t.value)!==parseFloat(pv));return;}
-  if(id==='e-pcs'){S.entryPcs=t.value;paintEntryCalc();}
-  else if(id==='e-rate'){S.entryRate=t.value;paintEntryCalc();}
-  else if(id==='p-amt')S.payAmt=t.value;
-  else if(id==='p-note')S.payNote=t.value;
+  const id=ev.target.id,v=ev.target.value;
+  if(id==='e-pcs'){S.entryPcs=v;paintEntryCalc();}
+  else if(id==='e-rate'){S.entryRate=v;S.entryRateTouched=true;paintEntryCalc();}
+  else if(id==='p-amt')S.payAmt=v;
+  else if(id==='p-note')S.payNote=v;
 });
 document.addEventListener('change',ev=>{
   const t=ev.target,id=t.id;
@@ -507,11 +494,10 @@ document.addEventListener('change',ev=>{
     if(S.from>S.to){if(id==='l-from')S.to=S.from;else S.from=S.to;}
     S.period='custom';render();
   }else if(id==='l-emp'){S.ledgerEmp=t.value;render();}
-  else if(id==='r-date'){if(t.value){S.rateDate=t.value;render();}}
-  else if(id==='e-date'){if(t.value){S.entryDate=t.value;render();}}
+  else if(id==='e-date'){if(t.value){S.entryDate=t.value;S.entryRateTouched=false;render();}}
   else if(id==='e-emp'){S.entryEmp=t.value;render();}
-  else if(id==='e-prod'){S.entryProd=t.value;render();}
-  else if(id==='e-size'){S.entrySize=t.value;render();}
+  else if(id==='e-prod'){S.entryProd=t.value;S.entryRateTouched=false;render();}
+  else if(id==='e-size'){S.entrySize=t.value;S.entryRateTouched=false;render();}
   else if(id==='p-date'){if(t.value){S.payDate=t.value;render();}}
   else if(id==='p-emp'){S.payEmp=t.value;render();}
   else if(id==='p-type'){S.payType=t.value;}
@@ -523,26 +509,21 @@ document.addEventListener('click',ev=>{
   if(tab){S.tab=tab.dataset.tab;render();window.scrollTo(0,0);return;}
   const per=t.closest('[data-period]');
   if(per){setPeriod(per.dataset.period);render();return;}
-  const day=t.closest('tr.day');
-  if(day){const d=day.nextElementSibling;d.hidden=!d.hidden;S.open[day.dataset.date]=!d.hidden;return;}
-  const de=t.closest('[data-del-entry]');
-  if(de){armDelete(de,()=>{const i=+de.dataset.delEntry;D.entries=D.entries.filter(e=>e.id!==i);render();toast('এন্ট্রি মোছা হয়েছে');});return;}
+  const ep=t.closest('[data-eperiod]');
+  if(ep){S.entryPeriod=ep.dataset.eperiod;render();return;}
+  const del=t.closest('[data-del-entry]');
+  if(del){armDelete(del,()=>{const i=+del.dataset.delEntry;D.entries=D.entries.filter(e=>e.id!==i);render();toast('এন্ট্রি মোছা হয়েছে');});return;}
   const dp=t.closest('[data-del-pay]');
   if(dp){armDelete(dp,()=>{const i=+dp.dataset.delPay;D.payments=D.payments.filter(p=>p.id!==i);render();toast('মোছা হয়েছে');});return;}
-  if(t.closest('#r-save')){
-    const obj={};
-    document.querySelectorAll('.rc input').forEach(inp=>{
-      const v=parseFloat(inp.value);
-      if(inp.value!==''&&!isNaN(v)&&v>=0)obj[inp.dataset.key]=Math.round(v*100);
-    });
-    if(!Object.keys(obj).length){toast('কোনো রেট লেখা হয়নি');return;}
-    D.rates[S.rateDate]=obj;render();toast('রেট সেভ হয়েছে');return;
-  }
+  const day=t.closest('tr.day');
+  if(day){const d=day.nextElementSibling;d.hidden=!d.hidden;S.open[day.dataset.date]=!d.hidden;return;}
   if(t.closest('#e-add')){
     const c=calcEntry();
     if(c.rate===null||c.pcs<=0)return;
     D.entries.push({id:nid(),date:S.entryDate,empId:S.entryEmp,pid:S.entryProd,size:S.entrySize,pcs:c.pcs,rate:c.rate});
-    S.entryPcs='';S.entryRate='';render();toast('এন্ট্রি যোগ হয়েছে');return;
+    S.entryPcs='';render();toast('এন্ট্রি যোগ হয়েছে');
+    const p=$('#e-pcs');if(p)p.focus();
+    return;
   }
   if(t.closest('#p-add')){
     const a=parseFloat(S.payAmt);
