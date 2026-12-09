@@ -159,7 +159,8 @@ const SB=window.supabase.createClient('https://tlyecqnppokewubguoqy.supabase.co'
 const D={products:[],employees:[],entries:[],payments:[]};
 const VAR={};      /* "productId|size" -> variant id */
 const VAR_REV={};  /* variant id -> {pid,size} */
-let USER=null,ACTIVE=false,BUSY=true;
+let USER=null,ACTIVE=false,BUSY=true,PAID_UNTIL=null;
+const GRACE_DAYS=15,WARN_DAYS=7;
 const KIND_TO_DB={'অগ্রিম':'advance','বেতন':'salary','বোনাস':'bonus','চুক্তির কিস্তি':'contract_installment'};
 const KIND_FROM_DB={advance:'অগ্রিম',salary:'বেতন',bonus:'বোনাস',contract_installment:'চুক্তির কিস্তি'};
 const DEFAULT_PRODUCTS=['সাদা হিজাব','স্কার্ফ','বোরকা'];
@@ -205,6 +206,8 @@ async function afterLogin(){
   try{
     const a=await SB.rpc('is_active');
     ACTIVE=a.data===true;
+    const pf=await SB.from('profiles').select('paid_until').maybeSingle();
+    PAID_UNTIL=(pf&&pf.data&&pf.data.paid_until)||null;
     if(ACTIVE)await loadAll();
   }catch(e){toast('ইন্টারনেট সংযোগ দেখুন');}
   BUSY=false;
@@ -484,9 +487,25 @@ function loginView(){
     '<div><button type="button" class="btn" id="login-btn">লগইন</button></div>'+
     '<p class="sub">অ্যাকাউন্ট দরকার হলে অ্যাপের মালিকের সাথে যোগাযোগ করুন।</p></section>';
 }
+function daysLeft(){return PAID_UNTIL?Math.round((parse(PAID_UNTIL)-parse(TODAY))/86400000):null;}
+function bannerHtml(){
+  const left=daysLeft();
+  if(left===null)return '';
+  if(left<0){
+    const rest=GRACE_DAYS+left;
+    return '<span class="msg bad">অ্যাকাউন্টের মেয়াদ '+fd(PAID_UNTIL)+' তারিখে শেষ হয়েছে। আর '+num(rest)+' দিন পর অ্যাপ বন্ধ হয়ে যাবে। এখনই নবায়ন করুন।</span>';
+  }
+  if(left===0)return '<span class="msg warn">আজ অ্যাকাউন্টের মেয়াদের শেষ দিন। নবায়নের জন্য অ্যাপের মালিকের সাথে যোগাযোগ করুন।</span>';
+  if(left<=WARN_DAYS)return '<span class="msg warn">অ্যাকাউন্টের মেয়াদ আর '+num(left)+' দিন বাকি ('+fd(PAID_UNTIL)+' পর্যন্ত)। নবায়নের জন্য অ্যাপের মালিকের সাথে যোগাযোগ করুন।</span>';
+  return '';
+}
 function inactiveView(){
+  const left=daysLeft();
+  const msg=(left!==null&&left<0)
+    ? 'এই অ্যাকাউন্টের মেয়াদ '+fd(PAID_UNTIL)+' তারিখে শেষ হয়েছে এবং '+num(GRACE_DAYS)+' দিনের বাড়তি সময়ও শেষ। নবায়ন করতে অ্যাপের মালিকের সাথে যোগাযোগ করুন। আপনার ডাটা নিরাপদে আছে, নবায়নের পর সব ফিরে পাবেন।'
+    : 'এই অ্যাকাউন্ট এখনো চালু হয়নি। চালু করতে অ্যাপের মালিকের সাথে যোগাযোগ করুন।';
   return '<section class="panel stack"><h2>অ্যাকাউন্ট চালু নেই</h2>'+
-    '<span class="msg warn">এই অ্যাকাউন্টের মেয়াদ শেষ বা এখনো চালু হয়নি। চালু করতে অ্যাপের মালিকের সাথে যোগাযোগ করুন।</span>'+
+    '<span class="msg warn">'+msg+'</span>'+
     '<p class="sub">'+esc(USER&&USER.email?USER.email:'')+'</p></section>';
 }
 
@@ -500,7 +519,7 @@ function render(){
   if(!USER){MAIN.innerHTML=loginView();return;}
   if(!ACTIVE){MAIN.innerHTML=inactiveView();return;}
   document.querySelectorAll('nav.bar button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===S.tab?'page':'false'));
-  MAIN.innerHTML=VIEWS[S.tab]();
+  MAIN.innerHTML=bannerHtml()+VIEWS[S.tab]();
   if(S.tab==='entry')paintEntryCalc();
 }
 
@@ -579,7 +598,7 @@ document.addEventListener('click',async ev=>{
   }
   if(t.closest('#logout')){
     try{await SB.auth.signOut();}catch(e){}
-    USER=null;ACTIVE=false;D.products=[];D.employees=[];D.entries=[];D.payments=[];
+    USER=null;ACTIVE=false;PAID_UNTIL=null;D.products=[];D.employees=[];D.entries=[];D.payments=[];
     S.entryEmp='';S.payEmp='';S.entryProd='';S.ledgerEmp='all';S.tab='entry';render();return;
   }
   if(t.closest('#prod-add')){
